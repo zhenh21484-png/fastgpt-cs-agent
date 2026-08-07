@@ -1,5 +1,5 @@
 {
-  "_comment": "FastGPT E-Commerce CS Ticket Agent Workflow. Fill in: MOCK_BASE_URL, DATASET_ID, LLM_MODEL.",
+  "_comment": "FastGPT E-Commerce CS Ticket Agent Workflow. Fill in: MOCK_BASE_URL, DATASET_ID, LLM_MODEL. Note: the spec's output node (#8, 统一输出) is not an explicit node here — FastGPT automatically collects terminal aiChat node outputs (chat-query, chat-after, chat-other) as the workflow result, so a separate pluginOutput node is unnecessary.",
   "version": "v1",
   "nodes": [
     {

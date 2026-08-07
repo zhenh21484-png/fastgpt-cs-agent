@@ -16,6 +16,8 @@ ORDERS = {
     "10002": {"status": "delivered", "logistics": "中通 ZT1234，08-03 已签收",                "refundStatus": None,           "amount": 159.00, "createdAt": "2026-07-28"},
     "10003": {"status": "refunded",  "logistics": None,                                       "refundStatus": "success",      "amount": 89.00,  "createdAt": "2026-07-15"},
     "10004": {"status": "shipped",   "logistics": "圆通 YT5678，运输中",                      "refundStatus": "processing",   "amount": 499.00, "createdAt": "2026-08-02"},
+    "10005": {"status": "placed",    "logistics": None,                                       "refundStatus": None,           "amount": 199.00, "createdAt": "2026-08-07"},
+    "10006": {"status": "paid",      "logistics": None,                                       "refundStatus": None,           "amount": 349.00, "createdAt": "2026-08-06"},
 }
 
 _ticket_counter = 0
@@ -40,7 +42,7 @@ def get_order():
     if row is None:
         return jsonify({"orderId": order_id, "status": "not_found", "errMsg": "订单不存在"})
 
-    return jsonify({"orderId": order_id, **row})
+    return jsonify({"orderId": order_id, "errMsg": None, **row})
 
 
 # ── POST /ticket ───────────────────────────────────────────────────
