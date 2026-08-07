@@ -1,0 +1,409 @@
+{
+  "_comment": "FastGPT E-Commerce CS Ticket Agent Workflow. Fill in: MOCK_BASE_URL, DATASET_ID, LLM_MODEL.",
+  "version": "v1",
+  "nodes": [
+    {
+      "nodeId": "start",
+      "flowNodeType": "workflowStart",
+      "name": "对话入口",
+      "intro": "接收用户消息和可选订单号",
+      "position": { "x": 200, "y": 300 },
+      "inputs": [
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "placeholder": "用户的消息内容"
+        },
+        {
+          "key": "orderId",
+          "label": "订单号（可选）",
+          "valueType": "string",
+          "required": false,
+          "renderTypeList": ["reference"],
+          "placeholder": "用户在表单中填写的订单号"
+        }
+      ],
+      "outputs": [
+        { "id": "start-userInput", "key": "userInput", "type": "static", "valueType": "string", "label": "用户输入" },
+        { "id": "start-orderId", "key": "orderId", "type": "static", "valueType": "string", "label": "订单号" }
+      ]
+    },
+    {
+      "nodeId": "extract",
+      "flowNodeType": "contextExtract",
+      "name": "抽取订单号",
+      "intro": "从用户消息中提取订单号（表单字段缺失时兜底）",
+      "position": { "x": 450, "y": 300 },
+      "inputs": [
+        {
+          "key": "content",
+          "label": "待提取文本",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        },
+        {
+          "key": "extractKeys",
+          "label": "提取目标",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["textarea"],
+          "value": "orderId: 订单号，从用户消息中提取数字编号（如 10001）"
+        }
+      ],
+      "outputs": [
+        { "id": "extract-orderId", "key": "orderId", "type": "static", "valueType": "string", "label": "订单号" }
+      ]
+    },
+    {
+      "nodeId": "classify",
+      "flowNodeType": "classifyQuestion",
+      "name": "意图分类",
+      "intro": "判断用户意图：查询进度 / 售后申请 / 其他咨询",
+      "position": { "x": 700, "y": 300 },
+      "inputs": [
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        },
+        {
+          "key": "categories",
+          "label": "分类选项",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["textarea"],
+          "value": "查询进度: 用户询问订单状态、物流位置、退款进度\n售后申请(退款退换): 用户要求退款、退货、换货、投诉\n其他咨询: 询问政策、发货时间、发票等通用问题或闲聊"
+        }
+      ],
+      "outputs": [
+        { "id": "classify-result", "key": "result", "type": "static", "valueType": "string", "label": "分类结果" }
+      ]
+    },
+    {
+      "nodeId": "router",
+      "flowNodeType": "ifElse",
+      "name": "分流",
+      "intro": "按意图分三路",
+      "position": { "x": 950, "y": 300 },
+      "inputs": [
+        {
+          "key": "condition",
+          "label": "判断条件",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["classify", "result"]
+        }
+      ],
+      "outputs": [
+        { "id": "router-query",    "key": "查询进度",             "type": "static", "valueType": "string", "label": "查询进度" },
+        { "id": "router-after",    "key": "售后申请(退款退换)",    "type": "static", "valueType": "string", "label": "售后申请" },
+        { "id": "router-other",    "key": "其他咨询",             "type": "static", "valueType": "string", "label": "其他咨询" }
+      ]
+    },
+
+    {
+      "nodeId": "http-query",
+      "flowNodeType": "http468",
+      "name": "查询订单 (HTTP)",
+      "intro": "调用 GET /order 查询订单状态和物流",
+      "position": { "x": 1200, "y": 150 },
+      "inputs": [
+        {
+          "key": "url",
+          "label": "请求URL",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["input"],
+          "value": "{{MOCK_BASE_URL}}/order?orderId={{orderId}}"
+        },
+        {
+          "key": "method",
+          "label": "请求方法",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["select"],
+          "value": "GET"
+        },
+        {
+          "key": "timeout",
+          "label": "超时(秒)",
+          "valueType": "number",
+          "required": false,
+          "renderTypeList": ["numberInput"],
+          "value": 10
+        }
+      ],
+      "outputs": [
+        { "id": "http-query-body", "key": "body", "type": "static", "valueType": "object", "label": "订单数据" },
+        { "id": "http-query-status", "key": "httpStatus", "type": "static", "valueType": "number", "label": "HTTP状态码" }
+      ],
+      "catchError": true
+    },
+    {
+      "nodeId": "chat-query",
+      "flowNodeType": "aiChat",
+      "name": "组织查询回复",
+      "intro": "根据订单事实生成口语化回复",
+      "position": { "x": 1450, "y": 150 },
+      "inputs": [
+        {
+          "key": "systemPrompt",
+          "label": "系统提示词",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["textarea"],
+          "value": "你是电商客服助手。根据以下订单信息回答用户问题。语气亲切专业。\n\n订单信息：\n- 订单号：{{orderId}}\n- 订单状态：{{order.status}}\n- 物流：{{order.logistics}}\n- 退款状态：{{order.refundStatus}}\n- 金额：¥{{order.amount}}\n- 下单时间：{{order.createdAt}}\n\n如果订单状态为 not_found，请回复：\"没有找到该订单，请检查订单号是否正确。如需进一步帮助，可以联系人工客服。\"\n如果查询失败（无数据），请回复：\"订单查询暂时不可用，请稍后重试。已为您记录问题。\"\n如果一切正常，用口语化的方式告知用户订单状态和下一步信息。"
+        },
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        }
+      ],
+      "outputs": [
+        { "id": "chat-query-reply", "key": "answerText", "type": "static", "valueType": "string", "label": "回复文本" }
+      ]
+    },
+
+    {
+      "nodeId": "http-after",
+      "flowNodeType": "http468",
+      "name": "查订单事实 (售后分支)",
+      "intro": "调用 GET /order 获取订单状态，判断是否可退款",
+      "position": { "x": 1200, "y": 350 },
+      "inputs": [
+        {
+          "key": "url",
+          "label": "请求URL",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["input"],
+          "value": "{{MOCK_BASE_URL}}/order?orderId={{orderId}}"
+        },
+        { "key": "method", "label": "请求方法", "valueType": "string", "required": true, "renderTypeList": ["select"], "value": "GET" },
+        { "key": "timeout", "label": "超时(秒)", "valueType": "number", "renderTypeList": ["numberInput"], "value": 10 }
+      ],
+      "outputs": [
+        { "id": "http-after-body", "key": "body", "type": "static", "valueType": "object", "label": "订单数据" }
+      ],
+      "catchError": true
+    },
+    {
+      "nodeId": "kb-after",
+      "flowNodeType": "datasetSearch",
+      "name": "检索退换货政策",
+      "intro": "从知识库中检索相关退货退款政策",
+      "position": { "x": 1450, "y": 300 },
+      "inputs": [
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        },
+        {
+          "key": "selectedDatasets",
+          "label": "知识库",
+          "valueType": "object",
+          "required": true,
+          "renderTypeList": ["datasetSelect"],
+          "value": "{{DATASET_ID}}"
+        },
+        {
+          "key": "searchMode",
+          "label": "检索模式",
+          "valueType": "string",
+          "renderTypeList": ["select"],
+          "value": "混合检索"
+        },
+        {
+          "key": "topK",
+          "label": "返回数量",
+          "valueType": "number",
+          "renderTypeList": ["numberInput"],
+          "value": 3
+        }
+      ],
+      "outputs": [
+        { "id": "kb-after-chunks", "key": "chunks", "type": "static", "valueType": "array", "label": "检索结果" }
+      ]
+    },
+    {
+      "nodeId": "http-ticket",
+      "flowNodeType": "http468",
+      "name": "创建工单 (HTTP)",
+      "intro": "调用 POST /ticket 创建工单",
+      "position": { "x": 1700, "y": 300 },
+      "inputs": [
+        {
+          "key": "url",
+          "label": "请求URL",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["input"],
+          "value": "{{MOCK_BASE_URL}}/ticket"
+        },
+        { "key": "method", "label": "请求方法", "valueType": "string", "required": true, "renderTypeList": ["select"], "value": "POST" },
+        {
+          "key": "headers",
+          "label": "请求头",
+          "valueType": "string",
+          "renderTypeList": ["textarea"],
+          "value": "Content-Type: application/json"
+        },
+        {
+          "key": "body",
+          "label": "请求体",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["textarea"],
+          "value": "{\"orderId\":\"{{orderId}}\",\"issueType\":\"{{classify.result}}\",\"userDesc\":\"{{userInput}}\",\"classifiedIntent\":\"{{classify.result}}\",\"contact\":\"\"}"
+        },
+        { "key": "timeout", "label": "超时(秒)", "valueType": "number", "renderTypeList": ["numberInput"], "value": 10 }
+      ],
+      "outputs": [
+        { "id": "http-ticket-body", "key": "body", "type": "static", "valueType": "object", "label": "工单数据" },
+        { "id": "http-ticket-id", "key": "ticketId", "type": "static", "valueType": "string", "label": "工单号" }
+      ],
+      "catchError": true
+    },
+    {
+      "nodeId": "chat-after",
+      "flowNodeType": "aiChat",
+      "name": "组织售后回复",
+      "intro": "引用订单事实 + 政策 + 工单号，生成完整售后回复",
+      "position": { "x": 1950, "y": 300 },
+      "inputs": [
+        {
+          "key": "systemPrompt",
+          "label": "系统提示词",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["textarea"],
+          "value": "你是电商售后客服。根据以下信息回复用户，语气专业亲切。\n\n## 订单信息\n- 订单号：{{orderId}}\n- 状态：{{order.status}}\n- 退款状态：{{order.refundStatus}}\n\n## 相关政策\n{{kb-chunks}}\n\n## 工单\n已创建工单号：{{ticket.ticketId}}\n\n## 回复要求\n1. 先共情（如\"理解您的心情\"）\n2. 告知处理结果（已创建工单，工单号，预计处理时间 1-3 工作日）\n3. 引用相关政策依据\n4. 告知后续步骤（可查工单进度等）\n5. 如果订单查询失败或工单创建失败，告知用户系统繁忙，已记录问题，会有人工客服联系\n6. 如果订单状态 not_found，引导用户核对订单号"
+        },
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        },
+        {
+          "key": "quoteKB",
+          "label": "引用知识库",
+          "valueType": "boolean",
+          "renderTypeList": ["switch"],
+          "value": true
+        }
+      ],
+      "outputs": [
+        { "id": "chat-after-reply", "key": "answerText", "type": "static", "valueType": "string", "label": "回复文本" }
+      ]
+    },
+
+    {
+      "nodeId": "kb-other",
+      "flowNodeType": "datasetSearch",
+      "name": "通用知识库检索",
+      "intro": "检索 FAQ 和通用政策",
+      "position": { "x": 1200, "y": 600 },
+      "inputs": [
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        },
+        {
+          "key": "selectedDatasets",
+          "label": "知识库",
+          "valueType": "object",
+          "required": true,
+          "renderTypeList": ["datasetSelect"],
+          "value": "{{DATASET_ID}}"
+        },
+        { "key": "searchMode", "label": "检索模式", "valueType": "string", "renderTypeList": ["select"], "value": "混合检索" },
+        { "key": "topK", "label": "返回数量", "valueType": "number", "renderTypeList": ["numberInput"], "value": 3 }
+      ],
+      "outputs": [
+        { "id": "kb-other-chunks", "key": "chunks", "type": "static", "valueType": "array", "label": "检索结果" }
+      ]
+    },
+    {
+      "nodeId": "chat-other",
+      "flowNodeType": "aiChat",
+      "name": "兜底回复",
+      "intro": "用知识库内容回复通用问题",
+      "position": { "x": 1450, "y": 600 },
+      "inputs": [
+        {
+          "key": "systemPrompt",
+          "label": "系统提示词",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["textarea"],
+          "value": "你是电商客服助手。根据知识库内容回答用户问题。如果知识库中没有相关信息，诚实告知并建议联系人工客服。\n\n## 相关知识\n{{kb-chunks}}"
+        },
+        {
+          "key": "userInput",
+          "label": "用户输入",
+          "valueType": "string",
+          "required": true,
+          "renderTypeList": ["reference"],
+          "value": ["start", "userInput"]
+        },
+        {
+          "key": "quoteKB",
+          "label": "引用知识库",
+          "valueType": "boolean",
+          "renderTypeList": ["switch"],
+          "value": true
+        }
+      ],
+      "outputs": [
+        { "id": "chat-other-reply", "key": "answerText", "type": "static", "valueType": "string", "label": "回复文本" }
+      ]
+    }
+  ],
+
+  "edges": [
+    { "source": "start",     "sourceHandle": "start-userInput",  "target": "extract",  "targetHandle": "content" },
+    { "source": "extract",   "sourceHandle": "extract-orderId",  "target": "classify", "targetHandle": "_" },
+    { "source": "classify",  "sourceHandle": "classify-result",  "target": "router",   "targetHandle": "condition" },
+
+    { "source": "router",    "sourceHandle": "router-query",     "target": "http-query",  "targetHandle": "_" },
+    { "source": "http-query","sourceHandle": "http-query-body",  "target": "chat-query",  "targetHandle": "_" },
+
+    { "source": "router",    "sourceHandle": "router-after",     "target": "http-after",  "targetHandle": "_" },
+    { "source": "http-after","sourceHandle": "http-after-body",  "target": "kb-after",    "targetHandle": "_" },
+    { "source": "kb-after",  "sourceHandle": "kb-after-chunks",  "target": "http-ticket", "targetHandle": "_" },
+    { "source": "http-ticket","sourceHandle": "http-ticket-body","target": "chat-after",  "targetHandle": "_" },
+
+    { "source": "router",    "sourceHandle": "router-other",     "target": "kb-other",    "targetHandle": "_" },
+    { "source": "kb-other",  "sourceHandle": "kb-other-chunks",  "target": "chat-other",  "targetHandle": "_" }
+  ],
+
+  "variables": {
+    "MOCK_BASE_URL": { "label": "Mock服务地址", "type": "string", "example": "https://fastgpt-cs-mock.onrender.com" },
+    "DATASET_ID":     { "label": "知识库ID",     "type": "string", "example": "dataset_xxxxxxxx" },
+    "LLM_MODEL":      { "label": "对话模型",     "type": "string", "example": "gpt-4o" }
+  }
+}
